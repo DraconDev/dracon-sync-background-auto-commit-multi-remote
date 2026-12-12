@@ -302,7 +302,7 @@ fn memory_hold_does_not_turn_the_fleet_into_active_work() {
         delta: Some((0, 0)),
         ..Default::default()
     };
-    let classify = |g, phase| {
+    let classify = |g: Option<&model::GitObservation>, phase| {
         let ev = RepoEvidence {
             phase,
             pressure_wait_secs: Some(7),
