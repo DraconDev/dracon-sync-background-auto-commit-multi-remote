@@ -648,41 +648,18 @@ pub(super) fn activity(
     if blocked {
         return (Blocked, "operator review", None);
     }
-    // Scheduler admission evidence can briefly contain fleet-wide queued
-    // entries during a memory hold. A repository whose inspected Git state is
-    // fully aligned has no work waiting for admission and must remain CLEAN.
-    if git.is_some_and(GitObservation::is_aligned) {
-        return (Clean, "aligned with local upstream ref", None);
-    }
+    // Actual execution and explicit gates can involve another destination
+    // even when the tracked upstream is aligned. A probe or reservation
+    // alone is not evidence that this checkout needs work.
     if let Some(ev) = evidence {
-        if ev.publication_phase == Some(Phase::Pushing) {
+        if ev.publication_phase == Some(Phase::Pushing) || ev.phase == Some(Phase::Pushing) {
             return (Publishing, "publishing", ev.publication_secs);
         }
         match ev.phase {
             Some(Phase::Committing) => return (Working, "committing", ev.execution_secs),
-            Some(Phase::Working) => return (Working, "working", ev.execution_secs),
-            Some(Phase::Inspecting) => return (Working, "inspecting", ev.execution_secs),
             Some(Phase::Cancelling) => return (Working, "cancelling", ev.execution_secs),
-            _ => {}
-        }
-        if let Some(age) = ev.pressure_wait_secs {
-            return (Queued, "waiting for memory", Some(age));
-        }
-        if ev.publication_phase == Some(Phase::Queued) {
-            if let Some(age) = ev.publication_secs.filter(|age| *age <= 600) {
-                return (Queued, "publication admission", Some(age));
-            }
-            return (Pending, "publication queue evidence stale", None);
-        }
-        match ev.phase {
-            Some(Phase::Queued) => {
-                if let Some(age) = ev.admitted_secs.filter(|age| *age <= 600) {
-                    return (Queued, "dispatch admission", Some(age));
-                }
-                return (Pending, "dispatch queue evidence stale", None);
-            }
-            Some(Phase::Retrying) => return (Retrying, "retry backoff", None),
             Some(Phase::Blocked) => return (Blocked, "scheduler blocked", None),
+            Some(Phase::Retrying) => return (Retrying, "retry backoff", None),
             _ => {}
         }
     }
@@ -691,6 +668,24 @@ pub(super) fn activity(
     };
     if g.is_aligned() {
         return (Clean, "aligned with local upstream ref", None);
+    }
+    if let Some(ev) = evidence {
+        match ev.phase {
+            Some(Phase::Working) => return (Working, "working", ev.execution_secs),
+            Some(Phase::Inspecting) => return (Working, "inspecting", ev.execution_secs),
+            _ => {}
+        }
+        if let Some(age) = ev.pressure_wait_secs {
+            return (Queued, "waiting for memory", Some(age));
+        }
+        // The enclosing snapshot already passed the freshness check.
+        // A long continuous wait is still a wait.
+        if ev.publication_phase == Some(Phase::Queued) {
+            return (Queued, "publication admission", ev.publication_secs);
+        }
+        if ev.phase == Some(Phase::Queued) {
+            return (Queued, "dispatch admission", ev.admitted_secs);
+        }
     }
     if mode == "paused" {
         return (Paused, "daemon paused", None);

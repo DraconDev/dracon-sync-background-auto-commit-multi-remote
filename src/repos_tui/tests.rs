@@ -258,7 +258,7 @@ fn historical_success_is_neutral_for_ahead_dirty_and_unknown_rows() {
 }
 
 #[test]
-fn stale_queue_evidence_returns_to_pending() {
+fn fresh_evidence_of_long_queue_preserves_wait_age() {
     let git = Some(model::GitObservation {
         delta: Some((1, 0)),
         ..Default::default()
@@ -270,9 +270,9 @@ fn stale_queue_evidence_returns_to_pending() {
         ..Default::default()
     };
     let (state, phase, age) = model::activity(git.as_ref(), Some(&evidence), "running", false);
-    assert_eq!(state, State::Pending);
-    assert_eq!(phase, "dispatch queue evidence stale");
-    assert_eq!(age, None);
+    assert_eq!(state, State::Queued);
+    assert_eq!(phase, "dispatch admission");
+    assert_eq!(age, Some(601));
 }
 
 #[test]
@@ -293,4 +293,23 @@ fn queued_scheduler_evidence_cannot_override_aligned_git_state() {
     assert_eq!(state, State::Clean);
     assert_eq!(phase, "aligned with local upstream ref");
     assert_eq!(age, None);
+}
+
+#[test]
+fn memory_hold_does_not_turn_the_fleet_into_active_work() {
+    use crate::daemon::scheduler_evidence::{Phase, RepoEvidence};
+    let mut git = model::GitObservation { delta: Some((0,0)), ..Default::default() };
+    let classify = |g, phase| {
+        let ev = RepoEvidence { phase, pressure_wait_secs: Some(7), ..Default::default() };
+        model::activity(g, Some(&ev), "running", false).0
+    };
+    for phase in [None, Some(Phase::Inspecting), Some(Phase::Working), Some(Phase::Queued)] {
+        assert_eq!(classify(Some(&git), phase), State::Clean);
+    }
+    for (phase, expected) in [(Phase::Pushing, State::Publishing), (Phase::Committing, State::Working), (Phase::Blocked, State::Blocked), (Phase::Retrying, State::Retrying)] {
+        assert_eq!(classify(Some(&git), Some(phase)), expected);
+    }
+    assert_eq!(classify(None, Some(Phase::Inspecting)), State::Unknown);
+    git.modified = 1;
+    assert_eq!(classify(Some(&git), None), State::Queued);
 }
