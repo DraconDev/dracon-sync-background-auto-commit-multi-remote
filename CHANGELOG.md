@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Large tracked-deletion waves no longer use the small content batch limit. The daemon commits missing tracked paths separately, then gives pending additions and modifications a turn even if more removals remain. Ordinary capped batches reserve room for both new and tracked work. Existing staging, exclusions, ownership, and hooks still apply.
+- The repository monitor now ignores timestamp-only filtered-index churn, keeps aligned repositories clean during scheduler admission holds, and distinguishes current queued work from active publishing and retry states.
+- Monitor owner labels use distinct deterministic colors, and historical successful pushes are shown as past results when newer work is outstanding.
 
 ## [0.114.7] - 2026-12-10
 
