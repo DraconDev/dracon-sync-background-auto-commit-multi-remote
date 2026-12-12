@@ -298,15 +298,32 @@ fn queued_scheduler_evidence_cannot_override_aligned_git_state() {
 #[test]
 fn memory_hold_does_not_turn_the_fleet_into_active_work() {
     use crate::daemon::scheduler_evidence::{Phase, RepoEvidence};
-    let mut git = model::GitObservation { delta: Some((0,0)), ..Default::default() };
+    let mut git = model::GitObservation {
+        delta: Some((0, 0)),
+        ..Default::default()
+    };
     let classify = |g, phase| {
-        let ev = RepoEvidence { phase, pressure_wait_secs: Some(7), ..Default::default() };
+        let ev = RepoEvidence {
+            phase,
+            pressure_wait_secs: Some(7),
+            ..Default::default()
+        };
         model::activity(g, Some(&ev), "running", false).0
     };
-    for phase in [None, Some(Phase::Inspecting), Some(Phase::Working), Some(Phase::Queued)] {
+    for phase in [
+        None,
+        Some(Phase::Inspecting),
+        Some(Phase::Working),
+        Some(Phase::Queued),
+    ] {
         assert_eq!(classify(Some(&git), phase), State::Clean);
     }
-    for (phase, expected) in [(Phase::Pushing, State::Publishing), (Phase::Committing, State::Working), (Phase::Blocked, State::Blocked), (Phase::Retrying, State::Retrying)] {
+    for (phase, expected) in [
+        (Phase::Pushing, State::Publishing),
+        (Phase::Committing, State::Working),
+        (Phase::Blocked, State::Blocked),
+        (Phase::Retrying, State::Retrying),
+    ] {
         assert_eq!(classify(Some(&git), Some(phase)), expected);
     }
     assert_eq!(classify(None, Some(Phase::Inspecting)), State::Unknown);
