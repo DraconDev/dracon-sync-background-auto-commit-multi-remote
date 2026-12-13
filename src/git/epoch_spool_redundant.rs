@@ -29,7 +29,7 @@
 use super::ownership::ReclaimOwner;
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -104,6 +104,11 @@ const REDUNDANT_PASS_BUDGET_SECS: u64 = 120;
 /// Hard cap on spools examined per pass. The budget above is the real bound;
 /// this only stops a pathological directory from being walked in one go.
 const MAX_REDUNDANT_SPOOLS_PER_PASS: usize = 2048;
+
+/// Hard cap on unpublished trees one spool may ask the leaf proof to carry.
+/// Live retained packs hold a handful of staged trees; a spool beyond this
+/// is preserved rather than spending the pass budget leaf-checking it.
+const MAX_UNPROVEN_TREES_PER_SPOOL: usize = 256;
 
 /// How long a refusal that does NOT depend on published state is trusted
 /// before the spool is proved again. Such refusals (no producer fence,
@@ -743,8 +748,8 @@ fn listed_objects(
     listing: &[u8],
     width: usize,
     expected: usize,
-) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
-    let mut objects = BTreeSet::new();
+) -> Result<(BTreeMap<String, String>, BTreeSet<String>)> {
+    let mut objects = BTreeMap::new();
     let mut bases = BTreeSet::new();
     for line in listing
         .split(|byte| *byte == b'\n')
@@ -776,7 +781,7 @@ fn listed_objects(
                 bases.insert(fields[6].to_owned());
             }
             ensure!(
-                objects.insert(fields[0].to_owned()),
+                objects.insert(fields[0].to_owned(), fields[1].to_owned()).is_none(),
                 "duplicate object within retained pack"
             );
         } else {
@@ -1280,6 +1285,44 @@ async fn published_history_reference(
         .then_some(label))
 }
 
+/// Prove one unpublished tree redundant by its leaves.
+///
+/// `git ls-tree -r` flattens the tree to blob entries (gitlinks keep their
+/// commit type and carry no bytes here, as in the index universe). A tree
+/// that cannot be read from the main object store — e.g. it exists only
+/// inside the spool's retained pack — fails closed: its leaves were never
+/// enumerated, so nothing about it is proved.
+async fn tree_leaves_published(
+    repo: &Path,
+    tree: &str,
+    published: &Published,
+    timeout: u64,
+) -> Result<()> {
+    let listing = git_output(
+        repo,
+        &["ls-tree", "-r", "-z", tree],
+        timeout,
+        "retained tree leaves",
+    )
+    .await?;
+    for record in listing.split(|byte| *byte == 0).filter(|r| !r.is_empty()) {
+        let text = std::str::from_utf8(record).context("invalid ls-tree output")?;
+        let meta = text
+            .split('\t')
+            .next()
+            .context("malformed ls-tree entry")?;
+        let fields: Vec<_> = meta.split(' ').collect();
+        ensure!(fields.len() == 3, "malformed ls-tree entry: {meta:?}");
+        if fields[1] == "blob" && !published.reachable.contains(fields[2]) {
+            return Err(
+                NotYetPublished("unpublished tree holds a leaf blob that no published ref reaches")
+                    .into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Prove one spool redundant and remove it.
 ///
 /// Every check must pass. Any failure preserves the spool and returns the
@@ -1341,10 +1384,13 @@ async fn remove_if_redundant(
     // 0 provable). The spool holds no bytes for a gitlink. The gitlink is still
     // PROVED below like every other entry: the published tip or published
     // history must record exactly (path, 160000, commit).
-    let mut universe: BTreeSet<String> = entries
+    // Object universe with kinds: index entries are blobs by construction;
+    // pack rows carry their verified type; a delta base with no pack row of
+    // its own stays unkinded and is held to full published reachability.
+    let mut universe: BTreeMap<String, Option<String>> = entries
         .iter()
         .filter(|entry| entry.mode != GITLINK_MODE)
-        .map(|entry| entry.oid.clone())
+        .map(|entry| (entry.oid.clone(), Some("blob".to_owned())))
         .collect();
     let mut packs: BTreeSet<String> = BTreeSet::new();
     let mut indexes: BTreeSet<String> = BTreeSet::new();
@@ -1384,18 +1430,46 @@ async fn remove_if_redundant(
         )
         .await?;
         let (objects, bases) = listed_objects(&listing, width, pack_count(&pack)?)?;
-        universe.extend(objects);
-        universe.extend(bases);
+        for (oid, kind) in objects {
+            universe.insert(oid, Some(kind));
+        }
+        for base in bases {
+            universe.entry(base).or_insert(None);
+        }
     }
 
     // Durability: every object the spool holds must be reachable from a
     // published ref in this repository's own object database.
-    for oid in &universe {
-        if !published.reachable.contains(oid.as_str()) {
+    //
+    // CHANGED 2026-12-13: tree objects are the one exemption, and only
+    // leaf-by-leaf. A retained pack's trees are the epoch's staged
+    // write-tree results and their subtrees: pure structure over the index
+    // entries, which the entry-by-entry proof below checks at-path in
+    // published history. Requiring the trees themselves to be published
+    // refused 1,332 of 1,385 aged dracon-platform spools (preview,
+    // 2026-12-13) whose every blob was already published. A tree whose
+    // leaves are all published carries no unpublished bytes; blobs,
+    // commits and tags keep the fail-closed reachability requirement
+    // because they carry content.
+    let mut unpublished_trees: Vec<String> = Vec::new();
+    for (oid, kind) in &universe {
+        if published.reachable.contains(oid.as_str()) {
+            continue;
+        }
+        if kind.as_deref() == Some("tree") {
+            unpublished_trees.push(oid.clone());
+        } else {
             return Err(
                 NotYetPublished("spool holds an object that no published ref reaches").into(),
             );
         }
+    }
+    ensure!(
+        unpublished_trees.len() <= MAX_UNPROVEN_TREES_PER_SPOOL,
+        "spool holds too many unpublished trees to prove leaf-by-leaf; spool preserved"
+    );
+    for tree in &unpublished_trees {
+        tree_leaves_published(repo, tree, published, timeout).await?;
     }
 
     // The index must be PROVED against published state, entry by entry.

@@ -56,6 +56,30 @@ fn dangling_blob(repo: &Path, payload: &[u8]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
+/// Write a tree object from `mktree` input lines and return its identity.
+fn mktree(repo: &Path, entries: &str) -> String {
+    let mut child = command(repo)
+        .arg("mktree")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(entries.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "mktree failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
 fn commit(repo: &Path, message: &str) {
     git(
         repo,
@@ -605,6 +629,49 @@ async fn indexless_spool_with_unpublished_pack_is_preserved() {
     drop_packs(&f.spool);
     pack(&f.repo, &f.spool, "retained", &dangling);
     fs::remove_file(f.spool.join("index")).unwrap();
+    seal(&f.spool);
+    backdate(&f.spool);
+    assert_eq!(reap(&f.repo).await, 0);
+    assert!(f.spool.exists());
+}
+
+#[tokio::test]
+async fn unpublished_tree_with_published_leaves_is_redundant() {
+    // CHANGED 2026-12-13: a retained pack's staged write-tree results are
+    // unpublished by construction even when every blob they group is
+    // published (1,332 of 1,385 aged live spools refused on exactly this).
+    // The composed root tree below was never committed, but each leaf blob
+    // is published, so the tree is structure over proven content.
+    let f = fixture("unpublished-tree");
+    let alpha = git_text(&f.repo, &["rev-parse", "HEAD:a.txt"]);
+    let dir = git_text(&f.repo, &["rev-parse", "HEAD:dir"]);
+    let tree = mktree(
+        &f.repo,
+        &format!(
+            "100644 blob {alpha}\ta.txt\n040000 tree {dir}\tdir\n100644 blob {alpha}\tzzz.txt\n"
+        ),
+    );
+    drop_packs(&f.spool);
+    pack(&f.repo, &f.spool, "retained", &tree);
+    seal(&f.spool);
+    backdate(&f.spool);
+    assert_eq!(reap(&f.repo).await, 1);
+    assert!(!f.spool.exists());
+}
+
+#[tokio::test]
+async fn unpublished_tree_with_unpublished_leaf_is_preserved() {
+    // The leaf proof is the exemption's boundary: a tree grouping an
+    // unpublished blob carries unpublished bytes and preserves the spool.
+    let f = fixture("unpublished-tree-leaf");
+    let alpha = git_text(&f.repo, &["rev-parse", "HEAD:a.txt"]);
+    let dangling = dangling_blob(&f.repo, b"leaf never published");
+    let tree = mktree(
+        &f.repo,
+        &format!("100644 blob {alpha}\ta.txt\n100644 blob {dangling}\tleak.txt\n"),
+    );
+    drop_packs(&f.spool);
+    pack(&f.repo, &f.spool, "retained", &tree);
     seal(&f.spool);
     backdate(&f.spool);
     assert_eq!(reap(&f.repo).await, 0);
