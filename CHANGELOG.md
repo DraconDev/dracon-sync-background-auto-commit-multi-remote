@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > is the canonical record.
 
 ## [Unreleased]
+
+### Fixed
+- Aggressive redundant epoch-spool reclaim no longer vetoes a spool whose producer endpoint names an unpublished object (in practice the epoch's `write-tree` result). The endpoint bytes are rescued to `.git/dracon-rescue/opaque-redundant` before removal, and removal still requires every object in the universe and every index entry to be proven published; non-aggressive mode keeps the fail-closed veto. Unpublished trees in retained packs are proven by their leaves (every leaf blob published) instead of by reachability of the staged tree objects themselves; blobs, commits and tags remain fail-closed, and index-less aborted spools are redundant when quiescent with no unpublished pack content. First operator drain after deploy: 884 spools removed from dracon-platform and 311 across five other repos; spools whose content was never published remain preserved for the qualified recovery route.
+
 ## [0.114.8] - 2026-12-12
 
 ### Fixed
