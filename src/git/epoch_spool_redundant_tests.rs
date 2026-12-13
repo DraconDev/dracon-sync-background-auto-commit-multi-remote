@@ -538,6 +538,80 @@ async fn aggressive_reclaim_rescues_opaque_producer_endpoint_before_removal() {
 }
 
 #[tokio::test]
+async fn aggressive_reclaim_rescues_unproven_producer_endpoint_name_before_removal() {
+    // Live shape (dracon-platform, 2026-12-13): the producer endpoint holds
+    // the epoch's write-tree result plus a `^<commit>^{tree}` exclusion.
+    // The tree is staged state, not a published tree, so the name is
+    // recognized but unproven: 1,991 of 2,048 previewed live spools were
+    // refused on exactly this. Aggressive mode rescues the endpoint bytes
+    // and removes the spool only because the universe and index proofs
+    // pass; non-aggressive mode keeps the veto (see
+    // `producer_endpoint_naming_unpublished_object_is_preserved`).
+    let f = fixture("aggressive-unproven-name");
+    let dangling = dangling_blob(&f.repo, b"epoch tree never published");
+    let head = git_text(&f.repo, &["rev-parse", "HEAD"]);
+    fs::write(
+        f.spool.join("producer-io-write-tree"),
+        format!("{dangling}\n^{head}^{{tree}}\n"),
+    )
+    .unwrap();
+    seal(&f.spool);
+    backdate(&f.spool);
+    assert_eq!(reap_aggressive(&f.repo).await, 1);
+    assert!(!f.spool.exists());
+    let root = f.repo.join(".git/dracon-rescue/opaque-redundant");
+    let record = fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.join("manifest.json").is_file())
+        .expect("unproven producer name must have a durable rescue record");
+    let mut rescued = String::new();
+    for entry in fs::read_dir(&record).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("payload-")
+        {
+            rescued.push_str(&fs::read_to_string(path).unwrap());
+        }
+    }
+    assert!(
+        rescued.contains(&dangling),
+        "rescue record must retain the unproven name bytes"
+    );
+}
+
+#[tokio::test]
+async fn indexless_spool_with_published_packs_is_redundant() {
+    // Aborted epochs (52 live in dracon-platform's gitdir) never wrote an
+    // index: producer fence and empty endpoints only. With no entries to
+    // prove and every retained object published, nothing can be lost.
+    let f = fixture("indexless");
+    fs::remove_file(f.spool.join("index")).unwrap();
+    seal(&f.spool);
+    backdate(&f.spool);
+    assert_eq!(reap(&f.repo).await, 1);
+    assert!(!f.spool.exists());
+}
+
+#[tokio::test]
+async fn indexless_spool_with_unpublished_pack_is_preserved() {
+    // The vacuous-entry rule must not launder pack content: the universe
+    // check still refuses a spool whose retained pack is unpublished.
+    let f = fixture("indexless-unpublished");
+    let dangling = dangling_blob(&f.repo, b"pack payload never published");
+    drop_packs(&f.spool);
+    pack(&f.repo, &f.spool, "retained", &dangling);
+    fs::remove_file(f.spool.join("index")).unwrap();
+    seal(&f.spool);
+    backdate(&f.spool);
+    assert_eq!(reap(&f.repo).await, 0);
+    assert!(f.spool.exists());
+}
+
+#[tokio::test]
 async fn producer_endpoint_holding_real_payload_is_preserved() {
     // A file that mixes an object id with other bytes still carries payload.
     let f = fixture("producer-mixed");

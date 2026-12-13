@@ -18,6 +18,8 @@
 //!   `git write-tree` is never used: it can create tree objects in the main
 //!   object store and honours a stale cache-tree extension.
 //! * no other non-empty file in the spool may carry unknown payload.
+//!   Producer endpoints are the aggressive-mode exception: their bytes are
+//!   rescued before removal and removal still requires every proof above.
 //!
 //! Nothing here mutates the repository's object store. Every Git invocation is
 //! read-only plumbing, run with a controlled environment that inherits neither
@@ -852,6 +854,15 @@ fn known_payload_free(name: &str, spool: &Path) -> bool {
 /// unpublished bytes of its own. A file that holds anything else (a blob's
 /// content, a diagnostic, a partial write, a path) is unknown payload and
 /// preserves the whole spool.
+///
+/// CHANGED 2026-12-13: in aggressive mode a recognized but unproven name —
+/// in practice the epoch's own `write-tree` result, which is by construction
+/// not a published tree — no longer vetoes the spool. The endpoint is
+/// rescued like opaque bytes and removal still requires the complete
+/// object-universe and index proofs: every object the spool holds must be
+/// published, so the named tree's entries are proven separately and the
+/// rescued bytes preserve the name itself. Non-aggressive mode keeps the
+/// fail-closed veto below.
 fn only_known_files(
     spool: &Path,
     published: &Published,
@@ -885,6 +896,15 @@ fn only_known_files(
                             || stems.contains(producer_name.as_str())
                     });
                     if known {
+                        continue;
+                    }
+                    if aggressive {
+                        // CHANGED 2026-12-13: rescue now, prove below. The
+                        // removal that follows still requires every object
+                        // in the universe and every index entry to be
+                        // published; the rescued bytes keep the unproven
+                        // name auditable after the spool is gone.
+                        opaque.push(entry.path());
                         continue;
                     }
                     // A recognized unproven name may be a recovery root.
@@ -1285,22 +1305,30 @@ async fn remove_if_redundant(
     let opaque = only_known_files(spool, published, width, aggressive)?;
 
     let index = spool.join("index");
-    ensure!(index.is_file(), "spool has no index to compare");
-    self_contained_index(&index, width)?;
-
-    let mut command = git(repo);
-    command
-        .env("GIT_INDEX_FILE", &index)
-        .args(["ls-files", "-s", "-z"]);
-    let listing =
-        crate::git::run_command_captured_output(command, timeout, "spool index entries", None)
-            .await?;
-    ensure!(
-        listing.status.success(),
-        "spool index entries could not be read: {}",
-        String::from_utf8_lossy(&listing.stderr).trim()
-    );
-    let entries = parse_index(&listing.stdout)?;
+    // CHANGED 2026-12-13: an index-less spool holds no staged entries to
+    // prove (aborted epochs: producer fence plus empty endpoints only).
+    // Absence of an index is the empty entry set, which the per-entry
+    // proof below discharges vacuously; the retained-pack universe check
+    // still applies in full, so an index-less spool holding unpublished
+    // pack objects is preserved.
+    let entries = if index.is_file() {
+        self_contained_index(&index, width)?;
+        let mut command = git(repo);
+        command
+            .env("GIT_INDEX_FILE", &index)
+            .args(["ls-files", "-s", "-z"]);
+        let listing =
+            crate::git::run_command_captured_output(command, timeout, "spool index entries", None)
+                .await?;
+        ensure!(
+            listing.status.success(),
+            "spool index entries could not be read: {}",
+            String::from_utf8_lossy(&listing.stderr).trim()
+        );
+        parse_index(&listing.stdout)?
+    } else {
+        Vec::new()
+    };
 
     // The object universe is the index plus every retained pack. A pack may
     // hold objects the index never references; those are still covered.
