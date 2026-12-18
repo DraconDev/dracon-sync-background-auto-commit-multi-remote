@@ -332,7 +332,10 @@ const UNMERGED_DIAGNOSTIC_PATHS: usize = 8;
 /// content", and the monitor showed only a bare BACKOFF. Name the bounded
 /// path set, the stages Git recorded, whether HEAD carries the path, and the
 /// exact commands that let the next cycle proceed.
-fn unmerged_diagnostic(conflicts: &Slots, base: &BTreeMap<Vec<u8>, CachedIdentity>) -> String {
+fn unmerged_diagnostic(
+    conflicts: &Slots,
+    base: &BTreeMap<Vec<u8>, crate::git::staged_intent::CachedIdentity>,
+) -> String {
     let mut out = format!(
         "  {} unmerged path(s) need a human decision (only stale HEAD-equal slots are auto-cleared):",
         conflicts.len()

@@ -531,7 +531,7 @@ fn unmerged_diagnostic_names_bounded_paths_stages_and_resolution() {
     let mut base = BTreeMap::new();
     base.insert(
         b"web/games/0/a.ts".to_vec(),
-        CachedIdentity {
+        crate::git::staged_intent::CachedIdentity {
             mode: 0o100644,
             oid: "c".repeat(40),
         },
