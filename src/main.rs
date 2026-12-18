@@ -246,7 +246,14 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Open the live repository monitor (use --table or --json without a terminal).
+    /// Inspect repositories: --table/--json for non-interactive output.
+    ///
+    /// DEPRECATED (2026-12-18): the interactive monitor opened by a bare
+    /// `dracon-sync repos` on a terminal is deprecated and will be removed
+    /// in a later release. Its replacement is the read-only web console
+    /// (dracon-platform/web/sync: `bun ui/serve.ts`), which renders the
+    /// same data from `repos --json`. Non-interactive `--table`/`--json`/
+    /// `--summary` output is NOT deprecated and stays supported.
     Repos {
         /// ADDED 2026-07-22 (v0.112.38): show the detailed per-repo
         /// block view for ONE repo (by basename). This is the

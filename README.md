@@ -75,6 +75,14 @@ from its root. The standalone build puts the binary at `target/release/dracon-sy
    ```
 
    Use `dracon-sync once` to process all repositories in the configured scope.
+
+   > **Interactive monitor is deprecated (2026-12-18).** A bare
+   > `dracon-sync repos` on a terminal opens the live TUI monitor; it still
+   > works, but it is deprecated in favour of the read-only web console
+   > (`dracon-platform/web/sync`, run with `bun ui/serve.ts`). The
+   > non-interactive forms `repos --table`, `repos --json` and
+   > `repos --summary` are unaffected and remain the supported scripting
+   > surface. Removal will happen in a later release, not silently.
    Use `dracon-sync daemon` to run continuously in the foreground. Stop the
    foreground process with Ctrl+C.
 
