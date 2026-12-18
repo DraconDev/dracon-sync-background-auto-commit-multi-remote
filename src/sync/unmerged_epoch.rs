@@ -316,6 +316,58 @@ async fn retention_input(
     Ok((input, bytes))
 }
 
+/// Bound on conflict paths named in one refusal diagnostic. A conflicted repo
+/// can carry thousands of paths; the operator needs the head of the list, not
+/// a journal flood.
+const UNMERGED_DIAGNOSTIC_PATHS: usize = 8;
+
+/// Actionable inventory for a refused conflict epoch.
+///
+/// `reconcile` only auto-clears slots whose worktree bytes are proven
+/// HEAD-equal; every other shape is a human decision, and the daemon leaves
+/// the index untouched. That refusal was undiagnosable in practice: on
+/// 2026-12-17..18 a delete/modify conflict (no HEAD entry for the path, so
+/// `base.get(path)` is `None`) held dracon-platform's auto-commit for eight
+/// hours while every cycle logged the same pathless "unverified conflict
+/// content", and the monitor showed only a bare BACKOFF. Name the bounded
+/// path set, the stages Git recorded, whether HEAD carries the path, and the
+/// exact commands that let the next cycle proceed.
+fn unmerged_diagnostic(conflicts: &Slots, base: &BTreeMap<Vec<u8>, CachedIdentity>) -> String {
+    let mut out = format!(
+        "  {} unmerged path(s) need a human decision (only stale HEAD-equal slots are auto-cleared):",
+        conflicts.len()
+    );
+    for (path, entries) in conflicts.iter().take(UNMERGED_DIAGNOSTIC_PATHS) {
+        let mut stages: Vec<u8> = entries.iter().map(|(_, _, stage)| *stage).collect();
+        stages.sort_unstable();
+        stages.dedup();
+        let stages = stages
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let shape = if base.contains_key(path) {
+            "HEAD has this path"
+        } else {
+            "no HEAD entry (deleted/absent on our side, content on theirs)"
+        };
+        out.push_str(&format!(
+            "\n    {} — stages {stages}; {shape}",
+            String::from_utf8_lossy(path)
+        ));
+    }
+    if conflicts.len() > UNMERGED_DIAGNOSTIC_PATHS {
+        out.push_str(&format!(
+            "\n    … and {} more path(s)",
+            conflicts.len() - UNMERGED_DIAGNOSTIC_PATHS
+        ));
+    }
+    out.push_str(
+        "\n  resolve inside the repository with 'git add -- <path>' (keep content) or 'git rm -- <path>' (drop it); the daemon resumes on its next cycle.",
+    );
+    out
+}
+
 pub(super) async fn reconcile(
     repo: &Path,
     enabled: bool,
@@ -371,7 +423,7 @@ pub(super) async fn reconcile(
             sources.push((path,source,entry.mode,entry.oid.clone()));
         }
         if sources.len()!=conflicts.len(){
-            eprintln!("⚠️ {} unverified conflict content; actual index/worktree preserved, no recovery spool created",repo.display());
+            eprintln!("⚠️ {} unverified conflict content; actual index/worktree preserved, no recovery spool created\n{}",repo.display(),unmerged_diagnostic(&conflicts,&base));
             return Ok(None)
         }
         // Only a verified, installable selection can allocate a retained spool.

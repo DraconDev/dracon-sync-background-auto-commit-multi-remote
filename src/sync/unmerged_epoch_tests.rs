@@ -514,3 +514,90 @@ async fn unmerged_entry_concurrent_index_ref_and_deadline_refuse_without_losing_
         );
     }
 }
+
+#[test]
+fn unmerged_diagnostic_names_bounded_paths_stages_and_resolution() {
+    let mut conflicts: Slots = BTreeMap::new();
+    for index in 0..10u8 {
+        let path = format!("web/games/{index}/a.ts").into_bytes();
+        conflicts.insert(
+            path,
+            vec![
+                (0o100644, "a".repeat(40), 1),
+                (0o100644, "b".repeat(40), 3),
+            ],
+        );
+    }
+    let mut base = BTreeMap::new();
+    base.insert(
+        b"web/games/0/a.ts".to_vec(),
+        CachedIdentity {
+            mode: 0o100644,
+            oid: "c".repeat(40),
+        },
+    );
+    let text = unmerged_diagnostic(&conflicts, &base);
+    assert!(text.contains("10 unmerged path(s)"), "{text}");
+    assert!(
+        text.contains("web/games/0/a.ts — stages 1,3; HEAD has this path"),
+        "{text}"
+    );
+    assert!(
+        text.contains("no HEAD entry (deleted/absent on our side, content on theirs)"),
+        "{text}"
+    );
+    assert!(!text.contains("web/games/8/a.ts"), "bounded paths: {text}");
+    assert!(text.contains("… and 2 more path(s)"), "{text}");
+    assert!(
+        text.contains("git add -- <path>") && text.contains("git rm -- <path>"),
+        "{text}"
+    );
+}
+
+/// The live 2026-12-17 shape: HEAD has no entry for the path, the index holds
+/// stages 1 and 3, and the worktree keeps the "theirs" bytes. Reconciliation
+/// cannot prove that slot stale, so it must refuse without touching anything —
+/// and the refusal must now name the path the operator has to resolve.
+#[tokio::test]
+async fn unmerged_entry_delete_modify_conflict_refuses_intact_and_names_the_path() {
+    let (d, _) = fixture(Path::new("a.bin"));
+    let r = d.path();
+    native(r, &["rm", "-q", "--cached", "--", "a.bin"], None);
+    native(r, &["commit", "-q", "-m", "retire path"], None);
+    std::fs::write(r.join("a.bin"), b"theirs WIP\n").unwrap();
+    let mut update = Vec::new();
+    for (stage, bytes) in [(1, b"base staged bytes\n".as_slice()), (3, b"theirs WIP\n")] {
+        let oid = String::from_utf8(native(r, &["hash-object", "-w", "--stdin"], Some(bytes)))
+            .unwrap()
+            .trim()
+            .to_owned();
+        update.extend_from_slice(format!("100644 {oid} {stage}\t").as_bytes());
+        update.extend_from_slice(b"a.bin\0");
+    }
+    native(r, &["update-index", "-z", "--index-info"], Some(&update));
+    let observed = native(r, &["ls-files", "--unmerged", "-z"], None);
+    assert!(!observed.is_empty());
+    let original = std::fs::read(r.join(".git/index")).unwrap();
+    assert!(reconcile(r, true, Instant::now() + Duration::from_secs(10))
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(std::fs::read(r.join(".git/index")).unwrap(), original);
+    assert_eq!(
+        native(r, &["ls-files", "--unmerged", "-z"], None),
+        observed
+    );
+    assert_eq!(std::fs::read(r.join("a.bin")).unwrap(), b"theirs WIP\n");
+    assert!(
+        !std::fs::read_dir(r.join(".git")).unwrap().any(|entry| entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("dracon-unmerged-recovery-")),
+        "an unprovable slot must not allocate a recovery spool"
+    );
+    let conflicts = slots(&observed, Instant::now() + Duration::from_secs(10)).unwrap();
+    let text = unmerged_diagnostic(&conflicts, &BTreeMap::new());
+    assert!(text.contains("a.bin — stages 1,3"), "{text}");
+    assert!(text.contains("no HEAD entry"), "{text}");
+}
