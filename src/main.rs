@@ -246,14 +246,15 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Inspect repositories: --table/--json for non-interactive output.
+    /// Inspect repositories. A bare `repos` opens the read-only web console;
+    /// `--table`/`--json`/`--summary` print instead.
     ///
-    /// DEPRECATED (2026-12-18): the interactive monitor opened by a bare
-    /// `dracon-sync repos` on a terminal is deprecated and will be removed
-    /// in a later release. Its replacement is the read-only web console
-    /// (dracon-platform/web/sync: `bun ui/serve.ts`), which renders the
-    /// same data from `repos --json`. Non-interactive `--table`/`--json`/
-    /// `--summary` output is NOT deprecated and stays supported.
+    /// CHANGED 2026-12-19: the interactive monitor is no longer what a bare
+    /// `dracon-sync repos` does. It is deprecated and stays reachable only
+    /// through the explicit `--tui` flag, because the fleet's primary visual
+    /// surface is now the read-only web console
+    /// (dracon-platform/web/sync, served on 127.0.0.1:7717). Non-interactive
+    /// `--table`/`--json`/`--summary`/`--legend` output is NOT deprecated.
     Repos {
         /// ADDED 2026-07-22 (v0.112.38): show the detailed per-repo
         /// block view for ONE repo (by basename). This is the
@@ -311,6 +312,13 @@ enum Command {
         /// Print a one-shot table instead of opening the monitor.
         #[arg(long, conflicts_with = "json")]
         table: bool,
+        /// Open the deprecated interactive terminal monitor. Superseded by
+        /// the web console; kept because the monitor still works.
+        #[arg(long)]
+        tui: bool,
+        /// Print the console URL without launching a browser.
+        #[arg(long)]
+        no_open: bool,
     },
     /// Check daemon health (policy valid, daemon responsive, repos healthy).
     Health {
