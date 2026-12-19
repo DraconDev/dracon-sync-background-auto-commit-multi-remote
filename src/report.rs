@@ -15435,7 +15435,7 @@ mod tests {
             assert!(text.contains(col), "legend must explain column {col}");
         }
         let size = repos_legend_rows()
-            .into_iter()
+            .iter()
             .find(|(label, _)| *label == "GIT SIZE")
             .expect("legend must explain Git size")
             .1;
@@ -15452,7 +15452,7 @@ mod tests {
             "USED column was dropped"
         );
         let owner = repos_legend_rows()
-            .into_iter()
+            .iter()
             .find(|(label, _)| *label == "OWNER")
             .expect("legend must explain owners")
             .1;
