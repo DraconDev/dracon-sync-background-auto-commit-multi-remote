@@ -818,11 +818,22 @@ fn repos_action(
     has_repo: bool,
     legacy_render: bool,
     interactive_terminal: bool,
+    no_open: bool,
 ) -> ReposAction {
     if tui {
         return ReposAction::Tui;
     }
-    if legacy_render || has_repo || !interactive_terminal {
+    if legacy_render || has_repo {
+        return ReposAction::Report;
+    }
+    // `--no-open` is an explicit request for the console URL, so it answers on
+    // a terminal and in a pipe alike (scripts ask for the URL this way).
+    if no_open {
+        return ReposAction::Console;
+    }
+    if !interactive_terminal {
+        // Piped output must stay plain text: never launch a browser or a
+        // full-screen app from a stream.
         return ReposAction::Report;
     }
     ReposAction::Console
@@ -1432,7 +1443,13 @@ async fn run_cli(cli: Cli) -> Result<()> {
                 use std::io::IsTerminal;
                 std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
             };
-            match repos_action(tui, repo_name.is_some(), legacy_render, interactive_terminal) {
+            match repos_action(
+                tui,
+                repo_name.is_some(),
+                legacy_render,
+                interactive_terminal,
+                no_open,
+            ) {
                 ReposAction::Tui => {
                     eprintln!(
                         "note: the terminal monitor is deprecated; the web console is \
