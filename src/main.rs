@@ -793,6 +793,68 @@ fn handle_visibility_flip(
 /// keeps the aged backlog near zero, so 5 GiB means days of leak, not noise.
 const SPOOL_BACKLOG_ALERT_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 
+/// The read-only web console that replaced the interactive terminal monitor as
+/// the fleet's primary visual surface (dracon-platform/web/sync).
+const CONSOLE_URL: &str = "http://127.0.0.1:7717/";
+const CONSOLE_REPO_PATH: &str = "dracon-platform/web/sync";
+const CONSOLE_PORT: u16 = 7717;
+
+/// What a `repos` invocation should do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReposAction {
+    /// Open the read-only web console (a bare `repos` on a terminal).
+    Console,
+    /// Print a report: a named repo, a requested layout, or a piped stream.
+    Report,
+    /// Open the deprecated interactive monitor (`--tui`).
+    Tui,
+}
+
+/// CHANGED 2026-12-19: a bare `dracon-sync repos` on a terminal opens the web
+/// console instead of the terminal monitor. The monitor is deprecated but
+/// still works behind `--tui`; everything non-interactive is unchanged.
+fn repos_action(
+    tui: bool,
+    has_repo: bool,
+    legacy_render: bool,
+    interactive_terminal: bool,
+) -> ReposAction {
+    if tui {
+        return ReposAction::Tui;
+    }
+    if legacy_render || has_repo || !interactive_terminal {
+        return ReposAction::Report;
+    }
+    ReposAction::Console
+}
+
+/// True when something answers on the console port. A TCP connect is enough:
+/// a half-started host accepts nothing, so the operator gets the start command
+/// instead of an empty page.
+fn console_listening(port: u16) -> bool {
+    use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+    use std::time::Duration;
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+}
+
+/// Hand the URL to the desktop's URL handler. Detached: a browser that stays
+/// open must not keep the CLI (or a script) waiting on it.
+fn open_console_in_browser(url: &str) -> std::io::Result<()> {
+    let mut child = std::process::Command::new("xdg-open")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    // Reap the handler without blocking long enough to matter; xdg-open exits
+    // as soon as the browser is asked to open the URL.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 fn main() -> Result<()> {
     git::epoch_producer_trampoline()?;
     #[cfg(target_os = "linux")]
@@ -1349,6 +1411,8 @@ async fn run_cli(cli: Cli) -> Result<()> {
             summary_by_severity,
             deep,
             table,
+            tui,
+            no_open,
         } => {
             let filter = if only_concern {
                 RepoFilter::Concern
@@ -1364,33 +1428,78 @@ async fn run_cli(cli: Cli) -> Result<()> {
                 || summary
                 || summary_by_severity
                 || deep;
-            if !legacy_render {
-                repos_tui::run(repos_tui::Options {
-                    policy: policy_path,
-                    repo: repo_name,
-                    filter: filter_name.map(|name| name.to_lowercase()),
-                    sort,
-                    only_concern,
-                    only_warn,
-                    full_path,
-                })
-                .await?;
-            } else {
-                run_repos_report(
-                    &policy_path,
-                    filter,
-                    json,
-                    &sort,
-                    filter_name.as_deref(),
-                    full_path,
-                    legend,
-                    layout.as_deref(),
-                    summary,
-                    summary_by_severity,
-                    deep,
-                    repo_name.as_deref(),
-                )
-                .await?;
+            let interactive_terminal = {
+                use std::io::IsTerminal;
+                std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+            };
+            match repos_action(tui, repo_name.is_some(), legacy_render, interactive_terminal) {
+                ReposAction::Tui => {
+                    eprintln!(
+                        "note: the terminal monitor is deprecated; the web console is \
+                         {CONSOLE_URL} (cd ~/Dev/{CONSOLE_REPO_PATH} && bun ui/serve.ts). \
+                         This run continues because --tui was passed."
+                    );
+                    repos_tui::run(repos_tui::Options {
+                        policy: policy_path,
+                        repo: repo_name,
+                        filter: filter_name.map(|name| name.to_lowercase()),
+                        sort,
+                        only_concern,
+                        only_warn,
+                        full_path,
+                    })
+                    .await?;
+                }
+                ReposAction::Console => {
+                    if console_listening(CONSOLE_PORT) {
+                        if no_open {
+                            println!("{CONSOLE_URL}");
+                        } else if let Err(error) = open_console_in_browser(CONSOLE_URL) {
+                            eprintln!("could not launch a browser ({error}); open {CONSOLE_URL}");
+                        } else {
+                            println!("opened the sync console: {CONSOLE_URL}");
+                        }
+                    } else {
+                        // No console, no monitor: still answer the question the
+                        // operator asked instead of failing the invocation.
+                        eprintln!("the console host is not running on 127.0.0.1:{CONSOLE_PORT}");
+                        eprintln!("start it: cd ~/Dev/{CONSOLE_REPO_PATH} && bun ui/serve.ts");
+                        eprintln!("then open: {CONSOLE_URL}");
+                        eprintln!("showing the one-shot report instead:\n");
+                        run_repos_report(
+                            &policy_path,
+                            filter,
+                            false,
+                            &sort,
+                            filter_name.as_deref(),
+                            full_path,
+                            false,
+                            None,
+                            true,
+                            false,
+                            false,
+                            None,
+                        )
+                        .await?;
+                    }
+                }
+                ReposAction::Report => {
+                    run_repos_report(
+                        &policy_path,
+                        filter,
+                        json,
+                        &sort,
+                        filter_name.as_deref(),
+                        full_path,
+                        legend,
+                        layout.as_deref(),
+                        summary,
+                        summary_by_severity,
+                        deep,
+                        repo_name.as_deref(),
+                    )
+                    .await?;
+                }
             }
         }
         Command::Repair { cmd } => match cmd {
