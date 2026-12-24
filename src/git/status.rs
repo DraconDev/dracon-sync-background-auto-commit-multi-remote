@@ -804,31 +804,86 @@ pub(crate) fn count_unpushed_vs_mirrors(repo: &Path) -> u64 {
 /// tracking ref is behind HEAD. Unlike `count_unpushed_vs_mirrors`, this
 /// excludes divergent/ahead mirrors: those require reconciliation and must
 /// not cause the daemon to retry a push on every clean cycle.
+///
+/// FIXED 2026-12-24: remote names that push to the same repository are one
+/// destination, judged by the freshest tracking ref among them (including
+/// `origin`). A push through `origin` leaves `refs/remotes/github/<b>` behind
+/// even though both names are the same GitHub repository; counting that stale
+/// alias dispatched a push with nothing in it on every cycle.
 pub(crate) fn count_pushable_unpushed_vs_mirrors(repo: &Path) -> u64 {
-    let mut max_count = 0;
-    for mirror_ref in known_mirror_tracking_refs(repo) {
-        let ancestor = crate::policy::std_git_command()
-            .args(["merge-base", "--is-ancestor", &mirror_ref, "HEAD"])
-            .current_dir(repo)
-            .output();
-        if !ancestor.is_ok_and(|output| output.status.success()) {
+    let mirror_refs = known_mirror_tracking_refs(repo);
+    let mut origin_refs: Vec<String> = mirror_refs
+        .iter()
+        .filter_map(|r| r.strip_prefix("refs/remotes/github/"))
+        .map(|branch| format!("refs/remotes/origin/{branch}"))
+        .collect();
+    origin_refs.extend(mirror_refs);
+    // (destination, branch) -> smallest fast-forwardable distance to HEAD.
+    let mut distances: std::collections::HashMap<(String, String), u64> =
+        std::collections::HashMap::new();
+    let mut mirror_keys = std::collections::HashSet::new();
+    for tracking_ref in &origin_refs {
+        let Some((remote, branch)) = tracking_ref
+            .strip_prefix("refs/remotes/")
+            .and_then(|rest| rest.split_once('/'))
+        else {
             continue;
+        };
+        let Some(count) = fast_forward_distance(repo, tracking_ref) else {
+            continue;
+        };
+        let key = (push_destination(repo, remote), branch.to_string());
+        if remote != "origin" {
+            mirror_keys.insert(key.clone());
         }
-        let output = crate::policy::std_git_command()
-            .args(["rev-list", "--count", &format!("{}..HEAD", mirror_ref)])
-            .current_dir(repo)
-            .output();
-        if let Ok(o) = output {
-            if o.status.success() {
-                let count: u64 = String::from_utf8_lossy(&o.stdout)
-                    .trim()
-                    .parse()
-                    .unwrap_or(0);
-                max_count = max_count.max(count);
-            }
-        }
+        distances
+            .entry(key)
+            .and_modify(|current| *current = (*current).min(count))
+            .or_insert(count);
     }
-    max_count
+    mirror_keys
+        .iter()
+        .filter_map(|key| distances.get(key))
+        .copied()
+        .max()
+        .unwrap_or(0)
+}
+
+/// Commits from `tracking_ref` to HEAD, or `None` when the ref is missing,
+/// unreadable, or not an ancestor of HEAD.
+fn fast_forward_distance(repo: &Path, tracking_ref: &str) -> Option<u64> {
+    let ancestor = crate::policy::std_git_command()
+        .args(["merge-base", "--is-ancestor", tracking_ref, "HEAD"])
+        .current_dir(repo)
+        .output()
+        .ok()?;
+    if !ancestor.status.success() {
+        return None;
+    }
+    let output = crate::policy::std_git_command()
+        .args(["rev-list", "--count", &format!("{tracking_ref}..HEAD")])
+        .current_dir(repo)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+}
+
+/// Identity of the repository `remote` pushes to. The remote's own name is the
+/// fallback, so an unreadable URL is never merged with another remote.
+fn push_destination(repo: &Path, remote: &str) -> String {
+    crate::policy::std_git_command()
+        .args(["remote", "get-url", "--push", remote])
+        .current_dir(repo)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|url| !url.is_empty())
+        .map(|url| super::urls::canonical_repository_url(&url).unwrap_or(url))
+        .unwrap_or_else(|| remote.to_string())
 }
 
 #[cfg(test)]
@@ -1290,6 +1345,48 @@ mod tests {
         commit_file(&repo, "b.txt", "local ahead");
         assert_eq!(count_unpushed_vs_mirrors(&repo), 1);
         assert_eq!(count_pushable_unpushed_vs_mirrors(&repo), 1);
+    }
+
+    /// A repo two commits past `github/main` whose `origin` ref is at HEAD.
+    fn repo_with_stale_github_ref(tmp: &tempfile::TempDir, origin: &str, github: &str) -> PathBuf {
+        let repo = tmp.path().join("repo");
+        init_repo(&repo);
+        commit_file(&repo, "a.txt", "init");
+        let git = |args: &[&str]| {
+            assert!(crate::policy::std_git_command()
+                .args(args)
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success());
+        };
+        git(&["remote", "add", "origin", origin]);
+        git(&["remote", "add", "github", github]);
+        git(&["update-ref", "refs/remotes/github/main", "HEAD"]);
+        commit_file(&repo, "b.txt", "two");
+        commit_file(&repo, "c.txt", "three");
+        git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        repo
+    }
+
+    #[test]
+    fn test_count_pushable_ignores_stale_alias_of_an_up_to_date_destination() {
+        for origin in ["git@github.com:o/r.git", "https://github.com/o/r"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let repo = repo_with_stale_github_ref(&tmp, origin, "git@github.com:o/r.git");
+            assert_eq!(count_pushable_unpushed_vs_mirrors(&repo), 0, "{origin}");
+            // A new commit is unpushed work, measured from the freshest ref.
+            commit_file(&repo, "d.txt", "four");
+            assert_eq!(count_pushable_unpushed_vs_mirrors(&repo), 1, "{origin}");
+        }
+    }
+
+    #[test]
+    fn test_count_pushable_still_counts_a_separate_mirror_that_is_behind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo =
+            repo_with_stale_github_ref(&tmp, "git@gitlab.com:o/r.git", "git@github.com:o/r.git");
+        assert_eq!(count_pushable_unpushed_vs_mirrors(&repo), 2);
     }
 
     #[test]
