@@ -10,7 +10,7 @@ projects, notes, or agent-assisted development. Start with a single repository
 you control. Enable automatic pushes once you have reviewed what your policy
 commits. A push publishes to everyone who can access the destination.
 
-![Dracon Sync page: every watched repository with its sync state](https://raw.githubusercontent.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/main/docs/status-output.png)
+![Dracon Sync page: every watched repository with its sync state](https://raw.githubusercontent.com/DraconDev/dracon-sync/main/docs/status-output.png)
 
 *Sample data, shown in the Dracon web console. The console is a separate app and is not included in this package; `dracon-sync repos --tui` gives the same information in the terminal.*
 
@@ -127,7 +127,7 @@ auto_create = false
 GitHub, GitLab, Codeberg, and generic Git transports are available. Begin with
 one destination and confirm a push before adding mirrors. Keep destination
 credentials out of repository files. Review the
-[annotated policy example](https://github.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/blob/main/dracon-sync.example.toml)
+[annotated policy example](https://github.com/DraconDev/dracon-sync/blob/main/dracon-sync.example.toml)
 before enabling repository creation, automatic repairs, version bumps, or
 other optional automation.
 
@@ -220,9 +220,9 @@ future commits. Shrinking existing Git history requires a separate migration.
 
 ## More documentation
 
-- [Architecture and invariants](https://github.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/blob/main/docs/SOURCE_OF_TRUTH.md)
-- [Repository health and evidence](https://github.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/blob/main/docs/design/current-health-2026-10-15.md)
-- [External storage planning and experimental operations](https://github.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/blob/main/docs/storage-planning.md)
-- [Security policy](https://github.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/blob/main/SECURITY.md)
+- [Architecture and invariants](https://github.com/DraconDev/dracon-sync/blob/main/docs/SOURCE_OF_TRUTH.md)
+- [Repository health and evidence](https://github.com/DraconDev/dracon-sync/blob/main/docs/design/current-health-2026-10-15.md)
+- [External storage planning and experimental operations](https://github.com/DraconDev/dracon-sync/blob/main/docs/storage-planning.md)
+- [Security policy](https://github.com/DraconDev/dracon-sync/blob/main/SECURITY.md)
 
-Licensed under [MIT](https://github.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/blob/main/LICENSE).
+Licensed under [MIT](https://github.com/DraconDev/dracon-sync/blob/main/LICENSE).

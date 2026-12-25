@@ -13,7 +13,7 @@ git init -q -b main "$repo"
 git -C "$repo" config core.hooksPath /dev/null
 git -C "$repo" config user.name fixture
 git -C "$repo" config user.email fixture@example.test
-git -C "$repo" remote add origin https://github.com/DraconDev/dracon-sync-background-auto-commit-multi-remote.git
+git -C "$repo" remote add origin https://github.com/DraconDev/dracon-sync.git
 
 cp "$SCRIPT_DIR/release.sh" "$repo/scripts/release.sh"
 cp "$SCRIPT_DIR/resolve-github-remote.sh" "$repo/scripts/resolve-github-remote.sh"
@@ -122,8 +122,8 @@ test -e "$repo/release-notes-v0.1.1.md"
 # regex keeps the suffix), the full ${TAG} compare endpoint (v${VERSION}
 # never exists; tags are dracon-sync-vX.Y.Z), and the unit curl must hit
 # the utility root (the parent has no dracon-sync/ dir post-D1).
-grep -F 'https://github.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/compare/dracon-sync-v0.0.0...dracon-sync-v0.1.1' "$repo/release-notes-v0.1.1.md" >/dev/null
-grep -F 'https://raw.githubusercontent.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/main/dracon-sync.service' "$repo/release-notes-v0.1.1.md" >/dev/null
+grep -F 'https://github.com/DraconDev/dracon-sync/compare/dracon-sync-v0.0.0...dracon-sync-v0.1.1' "$repo/release-notes-v0.1.1.md" >/dev/null
+grep -F 'https://raw.githubusercontent.com/DraconDev/dracon-sync/main/dracon-sync.service' "$repo/release-notes-v0.1.1.md" >/dev/null
 if grep -F '.git/compare' "$repo/release-notes-v0.1.1.md" >/dev/null; then
     echo 'GH_PATH leaked a .git suffix into release links' >&2
     exit 1

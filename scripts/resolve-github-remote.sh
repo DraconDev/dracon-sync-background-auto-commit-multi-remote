@@ -21,7 +21,7 @@
 set -euo pipefail
 
 REPO="${1:-$(git -C "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" rev-parse --show-toplevel)}"
-CANON="dracon-sync-background-auto-commit-multi-remote"
+CANON="dracon-sync"
 
 names=()
 while IFS= read -r line; do
