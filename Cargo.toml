@@ -23,7 +23,6 @@ exclude = [
     "Cargo.lock",
     "target/",
     "evidence/bucket-rollout-2026-11-17/",
-    "2026-11-20-231438-reading-this-table.txt",
 ]
 
 [dependencies]
