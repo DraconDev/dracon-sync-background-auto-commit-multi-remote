@@ -7658,6 +7658,10 @@ fn build_repos_rich_table_with_hidden(
     // CORRECTED 2026-10-03 (audit R3-L37): was "<author> <when> = 16".
     const TOUCHED_COL: usize = 15;
     let mut table = Table::new();
+    // Width tests count every character, so colour codes would skew them when
+    // the suite runs in a terminal (Nix builders allocate one).
+    #[cfg(test)]
+    table.force_no_tty();
     table.load_preset(UTF8_BORDERS_ONLY);
     table.apply_modifier(UTF8_ROUND_CORNERS);
     table.set_style(TableComponent::LeftHeaderIntersection, '├');
