@@ -1241,8 +1241,12 @@ mod tests {
             let marker = temp.path().join("helper.pid");
             tokio::select! {
                 result = &mut run => panic!("fixture exited before blocking: {result:?}"),
+                // The shell creates the file before it writes the PID, so wait
+                // for the complete line, not just for the file.
                 ready = tokio::time::timeout(Duration::from_secs(5), async {
-                    while !marker.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
+                    while !std::fs::read_to_string(&marker).is_ok_and(|text| text.ends_with('\n')) {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
                 }) => ready.unwrap(),
             }
             let pid: u32 = std::fs::read_to_string(marker)
