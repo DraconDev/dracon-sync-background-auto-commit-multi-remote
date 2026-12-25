@@ -18,6 +18,8 @@ summary instead. Use `dracon-sync repos --tui` for the old terminal monitor
 - A held merge conflict now names the files involved and the commands to fix it.
 - Leftover sync folders whose contents are proven published are reclaimed more
   reliably. Anything not proven is still kept.
+- Finished commits are no longer occasionally reported as failed with "No such
+  device (os error 19)".
 - `dracon-sync repos --no-open` prints the console URL.
 
 See CHANGELOG.md for details.

@@ -286,6 +286,17 @@ fn populated(path: &Path) -> Result<bool> {
     }
 }
 
+/// Whether reading `cgroup.events` failed because the cgroup is gone.
+///
+/// FIXED 2026-12-25: removal between open and read reports ENODEV, not ENOENT.
+/// Only ENOENT was recognized, so a producer that had finished normally was
+/// occasionally reported as a failed sync ("No such device (os error 19)").
+fn cgroup_removed(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<std::io::Error>().is_some_and(|e| {
+        e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENODEV)
+    })
+}
+
 impl Unit {
     async fn properties(&self) -> Result<BTreeMap<String, String>> {
         let p = self.manager.show(&self.name).await?;
@@ -304,10 +315,7 @@ impl Unit {
                 .parse::<i32>()?;
             let empty = match populated(&self.cgroup) {
                 Ok(value) => !value,
-                Err(error)
-                    if error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+                Err(error) if cgroup_removed(&error) =>
                 {
                     // The start is resolved and bound to this invocation. With
                     // ExitType=cgroup a terminal service (or RemainAfterExit's
@@ -345,10 +353,7 @@ impl Unit {
         loop {
             match populated(&self.cgroup) {
                 Ok(false) => break,
-                Err(error)
-                    if error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+                Err(error) if cgroup_removed(&error) =>
                 {
                     break
                 }
