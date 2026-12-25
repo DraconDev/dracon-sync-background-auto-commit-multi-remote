@@ -522,10 +522,7 @@ fn unmerged_diagnostic_names_bounded_paths_stages_and_resolution() {
         let path = format!("web/games/{index}/a.ts").into_bytes();
         conflicts.insert(
             path,
-            vec![
-                (0o100644, "a".repeat(40), 1),
-                (0o100644, "b".repeat(40), 3),
-            ],
+            vec![(0o100644, "a".repeat(40), 1), (0o100644, "b".repeat(40), 3)],
         );
     }
     let mut base = BTreeMap::new();
@@ -583,10 +580,7 @@ async fn unmerged_entry_delete_modify_conflict_refuses_intact_and_names_the_path
         .unwrap()
         .is_none());
     assert_eq!(std::fs::read(r.join(".git/index")).unwrap(), original);
-    assert_eq!(
-        native(r, &["ls-files", "--unmerged", "-z"], None),
-        observed
-    );
+    assert_eq!(native(r, &["ls-files", "--unmerged", "-z"], None), observed);
     assert_eq!(std::fs::read(r.join("a.bin")).unwrap(), b"theirs WIP\n");
     assert!(
         !std::fs::read_dir(r.join(".git")).unwrap().any(|entry| entry

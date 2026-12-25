@@ -781,7 +781,9 @@ fn listed_objects(
                 bases.insert(fields[6].to_owned());
             }
             ensure!(
-                objects.insert(fields[0].to_owned(), fields[1].to_owned()).is_none(),
+                objects
+                    .insert(fields[0].to_owned(), fields[1].to_owned())
+                    .is_none(),
                 "duplicate object within retained pack"
             );
         } else {
@@ -1307,17 +1309,14 @@ async fn tree_leaves_published(
     .await?;
     for record in listing.split(|byte| *byte == 0).filter(|r| !r.is_empty()) {
         let text = std::str::from_utf8(record).context("invalid ls-tree output")?;
-        let meta = text
-            .split('\t')
-            .next()
-            .context("malformed ls-tree entry")?;
+        let meta = text.split('\t').next().context("malformed ls-tree entry")?;
         let fields: Vec<_> = meta.split(' ').collect();
         ensure!(fields.len() == 3, "malformed ls-tree entry: {meta:?}");
         if fields[1] == "blob" && !published.reachable.contains(fields[2]) {
-            return Err(
-                NotYetPublished("unpublished tree holds a leaf blob that no published ref reaches")
-                    .into(),
-            );
+            return Err(NotYetPublished(
+                "unpublished tree holds a leaf blob that no published ref reaches",
+            )
+            .into());
         }
     }
     Ok(())

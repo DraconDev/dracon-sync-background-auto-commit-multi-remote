@@ -3399,54 +3399,54 @@ standard_files = [{ source = "templates/FUNDING.yml", target = ".github", overwr
     }
 }
 
-    // CHANGED 2026-12-19: the bare interactive monitor is no longer what
-    // `repos` does; a terminal opens the web console, `--tui` still opens the
-    // deprecated monitor, and piped/scripted output stays plain text.
-    #[test]
-    fn repos_action_sends_a_bare_terminal_invocation_to_the_console() {
-        assert_eq!(
-            crate::repos_action(false, false, false, true, false),
-            crate::ReposAction::Console
-        );
-    }
+// CHANGED 2026-12-19: the bare interactive monitor is no longer what
+// `repos` does; a terminal opens the web console, `--tui` still opens the
+// deprecated monitor, and piped/scripted output stays plain text.
+#[test]
+fn repos_action_sends_a_bare_terminal_invocation_to_the_console() {
+    assert_eq!(
+        crate::repos_action(false, false, false, true, false),
+        crate::ReposAction::Console
+    );
+}
 
-    #[test]
-    fn repos_action_honours_the_explicit_tui_opt_in() {
-        assert_eq!(
-            crate::repos_action(true, false, false, true, false),
-            crate::ReposAction::Tui
-        );
-        // --tui wins even where the console would otherwise be chosen.
-        assert_eq!(
-            crate::repos_action(true, false, false, false, true),
-            crate::ReposAction::Tui
-        );
-    }
+#[test]
+fn repos_action_honours_the_explicit_tui_opt_in() {
+    assert_eq!(
+        crate::repos_action(true, false, false, true, false),
+        crate::ReposAction::Tui
+    );
+    // --tui wins even where the console would otherwise be chosen.
+    assert_eq!(
+        crate::repos_action(true, false, false, false, true),
+        crate::ReposAction::Tui
+    );
+}
 
-    #[test]
-    fn repos_action_keeps_every_report_path_plain_text() {
-        // A named repo, a requested layout, or piped output must never open a
-        // browser or a full-screen app.
-        for (has_repo, legacy_render, interactive_terminal) in [
-            (true, false, true),
-            (false, true, true),
-            (false, false, false),
-        ] {
-            assert_eq!(
-                crate::repos_action(false, has_repo, legacy_render, interactive_terminal, false),
-                crate::ReposAction::Report,
-                "has_repo={has_repo} legacy_render={legacy_render} tty={interactive_terminal}"
-            );
-        }
-    }
-
-    #[test]
-    fn repos_action_answers_no_open_with_the_url_even_in_a_pipe() {
+#[test]
+fn repos_action_keeps_every_report_path_plain_text() {
+    // A named repo, a requested layout, or piped output must never open a
+    // browser or a full-screen app.
+    for (has_repo, legacy_render, interactive_terminal) in [
+        (true, false, true),
+        (false, true, true),
+        (false, false, false),
+    ] {
         assert_eq!(
-            crate::repos_action(false, false, false, false, true),
-            crate::ReposAction::Console
+            crate::repos_action(false, has_repo, legacy_render, interactive_terminal, false),
+            crate::ReposAction::Report,
+            "has_repo={has_repo} legacy_render={legacy_render} tty={interactive_terminal}"
         );
     }
+}
+
+#[test]
+fn repos_action_answers_no_open_with_the_url_even_in_a_pipe() {
+    assert_eq!(
+        crate::repos_action(false, false, false, false, true),
+        crate::ReposAction::Console
+    );
+}
 
 // daemon-push-test: 2026-06-21 12:18 — verify end-to-end propagation
 // daemon-push-test-2: 2026-06-21 12:35 — verify daemon auto-push for nested repo

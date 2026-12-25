@@ -1258,4 +1258,3 @@ mod tests {
         assert_eq!(fixture.index(), changed_index);
     }
 }
-
