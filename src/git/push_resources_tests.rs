@@ -318,3 +318,77 @@ fn seeded_warden_hook_is_ordinary_but_foreign_chain_is_heavy() {
     std::fs::write(&hook, "#!/bin/sh\nnpm run test\n").unwrap();
     assert!(!ordinary_hook(&hook));
 }
+
+fn repo_with_foreign_hook() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join(".git/hooks")).unwrap();
+    std::fs::write(
+        root.path().join(".git/hooks/pre-push"),
+        "#!/bin/sh\nnpm run test\n",
+    )
+    .unwrap();
+    root
+}
+
+#[tokio::test]
+async fn measured_quick_pushes_move_a_custom_hook_repo_to_the_short_lane() {
+    let root = repo_with_foreign_hook();
+    let repo = root.path();
+    let key = crate::git::sync_lease::repository_identity(repo).unwrap();
+    let quick = Duration::from_secs(4);
+    for _ in 0..PUBLICATION_SAMPLES {
+        assert_ne!(measured_quick(&key), Some(true), "needs a full window");
+        record_publication_time(&key, quick);
+    }
+    assert!(short_publication(repo, MEASURED_SHORT_AHEAD).await);
+    assert!(!short_publication(repo, MEASURED_SHORT_AHEAD + 1).await);
+    // One slow push is enough to leave; a full quick window is needed to return.
+    record_publication_time(&key, SLOW_PUBLICATION * 2);
+    for _ in 0..PUBLICATION_SAMPLES {
+        assert!(!short_publication(repo, 1).await);
+        record_publication_time(&key, quick);
+    }
+    assert!(short_publication(repo, 1).await);
+}
+
+#[tokio::test]
+async fn only_successful_quick_pushes_count_as_evidence() {
+    let root = repo_with_foreign_hook();
+    let repo = root.path();
+    let key = crate::git::sync_lease::repository_identity(repo).unwrap();
+    with_test_publication_lanes(
+        Arc::new(Semaphore::new(2)),
+        Arc::new(Semaphore::new(1)),
+        background_pushes(async {
+            for _ in 0..PUBLICATION_SAMPLES {
+                let failed: Result<()> =
+                    command(repo, &["push"], async { anyhow::bail!("rejected") }).await;
+                assert!(failed.is_err());
+            }
+            assert_eq!(measured_quick(&key), None);
+            let mut cancelled =
+                Box::pin(command(repo, &["push"], std::future::pending::<Result<()>>()));
+            assert!(futures::poll!(&mut cancelled).is_pending());
+            drop(cancelled);
+            assert_eq!(measured_quick(&key), None);
+            for _ in 0..PUBLICATION_SAMPLES {
+                command(repo, &["push"], async { Ok(()) }).await.unwrap();
+            }
+            assert_eq!(measured_quick(&key), Some(true));
+        }),
+    )
+    .await;
+}
+
+#[test]
+fn a_slow_cancelled_push_is_still_evidence() {
+    let key = std::path::PathBuf::from("/fixture/slow-cancelled-push");
+    drop(PublicationTimer {
+        key: Some(key.clone()),
+        started: Instant::now()
+            .checked_sub(SLOW_PUBLICATION * 2)
+            .unwrap(),
+        succeeded: false,
+    });
+    assert_eq!(measured_quick(&key), Some(false));
+}

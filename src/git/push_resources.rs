@@ -13,10 +13,11 @@ mod tests;
 
 use anyhow::{Context, Result};
 use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::io::Read;
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 struct LocalWork {
@@ -161,7 +162,7 @@ fn ordinary_hook(path: &std::path::Path) -> bool {
             .eq(["DRACON_FOREIGN_HOOK=''"])
 }
 
-pub(crate) async fn ordinary_repository(repo: &std::path::Path) -> bool {
+async fn ordinary_repository(repo: &std::path::Path) -> bool {
     let Ok(common) = super::sync_lease::repository_identity(repo) else {
         return false;
     };
@@ -193,6 +194,88 @@ pub(crate) async fn ordinary_repository(repo: &std::path::Path) -> bool {
         tokio::time::timeout(Duration::from_secs(3), probe).await,
         Ok(Ok(true))
     )
+}
+
+/// A destination push that holds its slot longer than this is heavyweight.
+const SLOW_PUBLICATION: Duration = Duration::from_secs(60);
+/// Consecutive quick pushes needed to call a repository quick.
+const PUBLICATION_SAMPLES: usize = 3;
+/// Commit bounds for the short lane: hook scans scale with the pushed range.
+const UNMEASURED_SHORT_AHEAD: u64 = 5;
+const MEASURED_SHORT_AHEAD: u64 = 25;
+
+/// Recent execution times (never queueing time) per repository identity.
+/// In memory only: a restart falls back to the hook heuristic.
+static PUBLICATION_TIMES: OnceLock<Mutex<HashMap<std::path::PathBuf, VecDeque<Duration>>>> =
+    OnceLock::new();
+
+fn record_publication_time(key: &std::path::Path, elapsed: Duration) {
+    let mut times = PUBLICATION_TIMES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let samples = times.entry(key.to_path_buf()).or_default();
+    samples.push_back(elapsed);
+    while samples.len() > PUBLICATION_SAMPLES {
+        samples.pop_front();
+    }
+}
+
+/// `Some(false)` as soon as one recent push was slow, `Some(true)` only once
+/// a full window was quick, `None` while there is too little evidence.
+fn measured_quick(key: &std::path::Path) -> Option<bool> {
+    let times = PUBLICATION_TIMES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let samples = times.get(key)?;
+    if samples.iter().any(|elapsed| *elapsed > SLOW_PUBLICATION) {
+        return Some(false);
+    }
+    (samples.len() >= PUBLICATION_SAMPLES).then_some(true)
+}
+
+/// Times one admitted push. A quick FAILURE or cancellation says nothing about
+/// how long a successful push takes, so only success or slowness is evidence.
+struct PublicationTimer {
+    key: Option<std::path::PathBuf>,
+    started: Instant,
+    succeeded: bool,
+}
+
+impl PublicationTimer {
+    fn start(repo: &std::path::Path) -> Self {
+        Self {
+            key: super::sync_lease::repository_identity(repo).ok(),
+            started: Instant::now(),
+            succeeded: false,
+        }
+    }
+}
+
+impl Drop for PublicationTimer {
+    fn drop(&mut self) {
+        let elapsed = self.started.elapsed();
+        if let Some(key) = &self.key {
+            if self.succeeded || elapsed > SLOW_PUBLICATION {
+                record_publication_time(key, elapsed);
+            }
+        }
+    }
+}
+
+/// Choose the publication lane from how long this repository's pushes really
+/// take. The hook heuristic only covers repositories without enough history:
+/// classifying by hook alone kept every custom-hook repository in the single
+/// heavyweight lane, queued behind multi-minute pushes, however quick it was.
+pub(crate) async fn short_publication(repo: &std::path::Path, ahead: u64) -> bool {
+    let measured = super::sync_lease::repository_identity(repo)
+        .ok()
+        .and_then(|key| measured_quick(&key));
+    match measured {
+        Some(quick) => quick && ahead <= MEASURED_SHORT_AHEAD,
+        None => ahead <= UNMEASURED_SHORT_AHEAD && ordinary_repository(repo).await,
+    }
 }
 
 pub(crate) async fn sized_publication<T>(small: bool, work: impl Future<Output = T>) -> T {
@@ -422,7 +505,10 @@ pub(super) async fn command<T>(
     };
     let _running = queued.started();
     let running = Arc::new(running);
+    let mut timer = PublicationTimer::start(repo);
     let result = RUNNING_PUSH.scope(running.clone(), work).await;
+    timer.succeeded = result.is_ok();
+    drop(timer);
     if POLICY_PATH.try_with(|_| ()).is_ok()
         && result
             .as_ref()
