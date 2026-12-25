@@ -15,10 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- A bare `dracon-sync repos` on a terminal now opens the read-only web console (`http://127.0.0.1:7717/`) instead of the interactive terminal monitor. If the console is not running, it prints the start command and the one-shot summary. The monitor is deprecated but still available with `--tui`; `--table`, `--json`, `--summary` and piped output are unchanged.
 - The short publication lane is now chosen from measured push time instead of hook ownership. Three consecutive destination pushes under 60 s qualify a repository (up to 25 commits ahead); one slow push returns it to the heavyweight lane. Repositories without enough history keep the previous hook heuristic. Previously any repository with a custom pre-push hook shared the single heavyweight lane, so quick pushes waited behind multi-minute ones.
 
 ### Fixed
+- Two remote names that push to the same repository (typically `origin` and `github`) now count as one destination, judged by the freshest tracking ref. A push through one name left the other looking behind, which dispatched an empty push on every cycle.
+- A refused merge conflict now names up to 8 of the unmerged paths, their recorded stages, whether HEAD has the path, and the commands that resolve it. Previously the log repeated a message without any path while auto-commit stayed held.
 - Aggressive redundant epoch-spool reclaim no longer vetoes a spool whose producer endpoint names an unpublished object (in practice the epoch's `write-tree` result). The endpoint bytes are rescued to `.git/dracon-rescue/opaque-redundant` before removal, and removal still requires every object in the universe and every index entry to be proven published; non-aggressive mode keeps the fail-closed veto. Unpublished trees in retained packs are proven by their leaves (every leaf blob published) instead of by reachability of the staged tree objects themselves; blobs, commits and tags remain fail-closed, and index-less aborted spools are redundant when quiescent with no unpublished pack content. First operator drain after deploy: 884 spools removed from dracon-platform and 311 across five other repos; spools whose content was never published remain preserved for the qualified recovery route.
+
+### Added
+- `dracon-sync repos --no-open` prints the console URL without launching a browser.
 
 ## [0.114.8] - 2026-12-12
 
