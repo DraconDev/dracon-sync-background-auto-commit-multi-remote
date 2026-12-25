@@ -315,8 +315,7 @@ impl Unit {
                 .parse::<i32>()?;
             let empty = match populated(&self.cgroup) {
                 Ok(value) => !value,
-                Err(error) if cgroup_removed(&error) =>
-                {
+                Err(error) if cgroup_removed(&error) => {
                     // The start is resolved and bound to this invocation. With
                     // ExitType=cgroup a terminal service (or RemainAfterExit's
                     // exited state) has no remaining family. Only THEN does a
@@ -353,10 +352,7 @@ impl Unit {
         loop {
             match populated(&self.cgroup) {
                 Ok(false) => break,
-                Err(error) if cgroup_removed(&error) =>
-                {
-                    break
-                }
+                Err(error) if cgroup_removed(&error) => break,
                 Err(error) => return Err(error),
                 Ok(true) => tokio::time::sleep(POLL).await,
             }
