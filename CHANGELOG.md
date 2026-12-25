@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > is the canonical record.
 
 ## [Unreleased]
+## [0.115.0] - 2026-12-25
 
 ### Changed
 - A bare `dracon-sync repos` on a terminal now opens the read-only web console (`http://127.0.0.1:7717/`) instead of the interactive terminal monitor. If the console is not running, it prints the start command and the one-shot summary. The monitor is deprecated but still available with `--tui`; `--table`, `--json`, `--summary` and piped output are unchanged.
