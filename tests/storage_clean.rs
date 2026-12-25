@@ -1746,7 +1746,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 server=http.server.HTTPServer(('127.0.0.1',0),Handler)
 context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.load_cert_chain(cert,key)
 server.socket=context.wrap_socket(server.socket,server_side=True)
-pathlib.Path(portfile).write_text(str(server.server_port))
+# Rename into place: the test must never read an empty port file.
+ready=pathlib.Path(portfile+'.tmp'); ready.write_text(str(server.server_port)); ready.rename(portfile)
 server.serve_forever()
 "#).unwrap();
     let port = f.temp.path().join("fixture-port");
@@ -1776,7 +1777,7 @@ server.serve_forever()
     std::fs::create_dir(&credentials).unwrap();
     std::fs::set_permissions(&credentials, std::fs::Permissions::from_mode(0o700)).unwrap();
     let credential = credentials.join("fixture.json");
-    std::fs::write(&credential,br#"{"version":1,"access_key_id":"[DRACON_SECRET:YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB6bUlCbDRDVGd0dlVJL0szQi96NFRDS09VSUNlR0RvMmxkNllMbmMxbkZvClFzNktiaC9HQU9YUjl0YkQ1Z1JwS1ZJR0d2NmI4UW8rYmhjQU9JYzJJK1EKLT4gWDI1NTE5ICt1VitoL1lpNy9PY1lidW5YY0JvcEo5bkN1eUQ2T2o5cmlwQWdDS1ByV1EKaC80MVh1TlIyRkhGS2dHbFVSbjgyemdKZU9MNVpZR0NPRGgxdVN3N05YawotPiBYMjU1MTkgTllqY01RdkpIUGo4SmZxZ0szejlmUUxqRU4xNXVDdjM3U1JhSy8xdXhCcwpjdUt4bGRnUFlBMnRKeU1PL1RUalJIOHJMemxTRUdUVGdkc0lma2JmQWFFCi0+IFgyNTUxOSAvZ2lrcVdyeDZrRmV1UHVwQ3JtUjVGcW9xMEVMNG00UWRROGNLa1BaT2hBCkQ3WE5zYXo2Rko5cCtyMnhESzRITGlTd0lvV2Z0NWsyd2laT3p1Ym5Mb3MKLT4gWDI1NTE5IGh5WTczVi9oR0VnT09sc1dWaUl6Tm5Fem02TkwxU3BQZmJPS1VXYkk3MEkKQXEvLzM3QWpMem1vS2RiSVJXTG81N1BuYlY2LzIwamlENVVFMzk5Z0R2cwotPiBjWjZFRC1ncmVhc2UgXldwIEFbamVWPCA2V3ogImxlSGUKT3k1WGVIT2tPMERPeTM1L0dSQ2x4QWlqOE1Nam41cm1PSFJGbHBCdUplZTNGVm9UNGpDVnpXbkhYV28rUHAwNwpGbDhiUHZQMDJXS2hxV2ltazIyZlNBUWZlZDh6SzE4bnpHUQotLS0gbDdtNUhSZ0JMSklPWHcweXkwQXRLN3UyMVd0SnNtYTFON3BwakhMUk1WawrIfropiyB84sBJuLrJGXV5dsbBZnGXxrlQ+KKsjudg4tt1lsxMyMNNDBNS4bTz/YU/zeeM]","secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}"#).unwrap();
+    std::fs::write(&credential,br#"{"version":1,"access_key_id":"[DRACON_SECRET:YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0cTFEcjdwZFgzOVlicEluOUp2b1VzbmVmT3RVbzNtMTZONTBRdzk1dVZBCnQvVFJQdzkwd3JyVjBOYyt4TUlITzVkSlFMano3aVlQYUtlRVRBZzZDTHMKLT4gWDI1NTE5IENkR212blVVNkFSOUF2WTZLV2t1WmZwSFZzNGt5a1IwWTNmOG45Q1dKeFEKOExBekhvRTNlZk9VZFRUU3NmVUV0Ni9NcU1kYUdZR1MvRTd3V0lneDlENAotPiBYMjU1MTkgTUs1TGlLeGlVQ2pqOUd6RVBvbWtIVkdQc3c3aVEzcUxSK1RSdmxBQjcwNApEVzI4VHRTbHZRdFBmcDFoNnBHMGdTOFRsS0RtU0oyN3JxUWpENitkOFFzCi0+IFgyNTUxOSBaQ1l5Sk1kTXlBVW1zeEUxR0RmL1VYdWF6bi9lRmJHbXY4S2FXRVVJcG5FCnNpemQ0YzZ6aXdTdi84MnRIS28zWlI0am5SQ1Qvcm1XYkhiWnFGbEtwQ1EKLT4gWDI1NTE5IHNYNzBTbC84bUlBbTdvL0duWGI5TzMrTmlQb0E2MFR2VkNTTEF0V1UrMDQKTUVtTjl3U3RHcXFrWjVUdHZxdTM4TU9lU1QyLzFscDhmbFpiVlhBRnJxYwotPiBeLWdyZWFzZSAjIF4pQzJ2XDMKd0JBWlJCMDRBdmlTYVBORDF0RWhISjhFbzBuMAotLS0gSWdnWFlrVzFob1VVK1gzLzJSRnZhVGM1d3lNRnd4SVBDeHl0bmEwTHdHdwpzsEIrgGGdbEYMRhbhuR7tTXxbchU21Z/LsomO7DQqSmZRYQ3dylQovwji4u5n1auBednM]","secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}"#).unwrap();
     std::fs::set_permissions(&credential, std::fs::Permissions::from_mode(0o600)).unwrap();
     let restore = f.temp.path().join("s3-private-restored");
     let recovered = Command::new(env!("CARGO_BIN_EXE_dracon-sync"))
