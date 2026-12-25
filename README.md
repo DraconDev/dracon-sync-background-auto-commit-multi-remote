@@ -10,6 +10,10 @@ projects, notes, or agent-assisted development. Start with a single repository
 you control. Enable automatic pushes once you have reviewed what your policy
 commits. A push publishes to everyone who can access the destination.
 
+![Dracon Sync page: every watched repository with its sync state](https://raw.githubusercontent.com/DraconDev/dracon-sync-background-auto-commit-multi-remote/main/docs/status-output.png)
+
+*Sample data, shown in the Dracon web console. The console is a separate app and is not included in this package; `dracon-sync repos --tui` gives the same information in the terminal.*
+
 ## Install
 
 On Linux, install with Cargo using Rust 1.89 or newer and make sure Git and the
