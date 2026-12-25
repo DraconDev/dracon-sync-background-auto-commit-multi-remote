@@ -620,6 +620,20 @@ impl EpochProducerScope {
 mod tests {
     use super::*;
 
+    /// ENODEV is what a real cgroup file returns once its cgroup is removed
+    /// after the open; it means the same as ENOENT. Nothing else does.
+    #[test]
+    fn a_cgroup_removed_between_open_and_read_counts_as_removed() {
+        let error = |code| anyhow::Error::from(std::io::Error::from_raw_os_error(code));
+        assert!(cgroup_removed(&error(libc::ENOENT)));
+        assert!(cgroup_removed(&error(libc::ENODEV)));
+        assert!(!cgroup_removed(&error(libc::EACCES)));
+        assert!(!cgroup_removed(&error(libc::EIO)));
+        assert!(!cgroup_removed(&anyhow::anyhow!("invalid cgroup.events")));
+        let gone = tempfile::tempdir().unwrap().path().join("gone");
+        assert!(cgroup_removed(&populated(&gone).unwrap_err()));
+    }
+
     /// A fake `systemctl` that fails `fail` times, then prints properties.
     fn flaky_control(dir: &Path, fail: u32) -> Manager {
         use std::os::unix::fs::PermissionsExt;
