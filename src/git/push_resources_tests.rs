@@ -366,8 +366,11 @@ async fn only_successful_quick_pushes_count_as_evidence() {
                 assert!(failed.is_err());
             }
             assert_eq!(measured_quick(&key), None);
-            let mut cancelled =
-                Box::pin(command(repo, &["push"], std::future::pending::<Result<()>>()));
+            let mut cancelled = Box::pin(command(
+                repo,
+                &["push"],
+                std::future::pending::<Result<()>>(),
+            ));
             assert!(futures::poll!(&mut cancelled).is_pending());
             drop(cancelled);
             assert_eq!(measured_quick(&key), None);
@@ -385,9 +388,7 @@ fn a_slow_cancelled_push_is_still_evidence() {
     let key = std::path::PathBuf::from("/fixture/slow-cancelled-push");
     drop(PublicationTimer {
         key: Some(key.clone()),
-        started: Instant::now()
-            .checked_sub(SLOW_PUBLICATION * 2)
-            .unwrap(),
+        started: Instant::now().checked_sub(SLOW_PUBLICATION * 2).unwrap(),
         succeeded: false,
     });
     assert_eq!(measured_quick(&key), Some(false));
