@@ -1621,12 +1621,12 @@ mod sigterm_grace_tests {
             // `kill -0 -<pgid>` succeeding (intermittent 1-in-3 failure at
             // load 22). A group that genuinely survives still fails, with its
             // members and states in the message.
+            // CHANGED 2026-12-25: ask the kernel directly. `kill` binaries
+            // disagree on how to parse `-0 -<pgid>`, and on GitHub's runners
+            // the check reported a survivor that `ps` could not find.
             let alive = || {
-                std::process::Command::new("kill")
-                    .args(["-0", &format!("-{pid}")])
-                    .output()
-                    .map(|o| o.status.success())
-                    .unwrap_or(false)
+                // SAFETY: signal 0 only probes for existence; nothing is sent.
+                unsafe { libc::kill(-(pid as libc::pid_t), 0) == 0 }
             };
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             while alive() && std::time::Instant::now() < deadline {

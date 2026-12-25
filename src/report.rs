@@ -2371,10 +2371,7 @@ pub(crate) fn repo_is_concern_with_push_failure(
     // can commit + push it.
     let has_content =
         status.untracked_files > 0 || status.modified_files > 0 || status.staged_files > 0;
-    if has_content && status.last_commit_hash.is_none() {
-        return true;
-    }
-    false
+    has_content && status.last_commit_hash.is_none()
 }
 
 /// CHANGED 2026-07-28 (v0.113.7): extract the `pack_too_large → CONCERN`

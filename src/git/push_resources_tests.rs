@@ -184,7 +184,7 @@ async fn new_refreshes_defer_under_pressure_without_cancelling_admitted_work() {
             held.set(true);
             // A new refresh must defer even when there is no available local permit.
             assert!(matches!(
-                futures::poll!(Box::pin(must_not_run()).as_mut()),
+                futures::poll!(std::pin::pin!(must_not_run())),
                 Poll::Ready(Ok(None::<()>))
             ));
             finish.send(()).unwrap();

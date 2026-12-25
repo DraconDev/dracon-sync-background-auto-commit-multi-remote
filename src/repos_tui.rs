@@ -146,20 +146,6 @@ fn safe_text(s: &str) -> String {
         .collect()
 }
 
-#[cfg(test)]
-mod safety_tests {
-    use super::safe_text;
-
-    #[test]
-    fn terminal_observations_strip_controls_bidi_and_are_bounded() {
-        let value = format!("ok\u{1b}[31m\u{202e}danger{}", "x".repeat(600));
-        let safe = safe_text(&value);
-        assert_eq!(safe, format!("ok[31mdanger{}", "x".repeat(488)));
-        assert!(safe.chars().all(|c| !c.is_control()));
-        assert!(safe.chars().count() <= 500);
-    }
-}
-
 impl App {
     fn apply(&mut self, next: Snapshot, opts: &Options) {
         let old = self
@@ -1176,3 +1162,17 @@ fn draw_detail(frame: &mut Frame<'_>, app: &App, area: Rect) {
 }
 
 const HELP: &str = "Read-only monitor · no key changes repositories or daemon state.\n\n↑/↓ or j/k  Select a repository\nEnter / d   Open or close full-screen selected details\nPgUp/PgDn   Page through repositories or scroll help/details\nHome / End  Select first / last repository\nr           Refresh now (one observation at a time)\n? / h       Toggle this expanded legend (a short legend is always shown)\nEsc         Back; q or Ctrl-C quits\n\nAhead/Behind: local commits ahead of / behind the tracked upstream (left/right of the slash); ?/? = unknown.\nUpdated: age of the HEAD commit; the default order is newest Updated first (the print report's order).\nCLEAN: aligned with the tracked upstream, including during background checks. QUEUED: waiting for admission. PENDING: work visible, no current queue evidence.\nWORKING/PUBLISHING: a fresh scheduler phase. BACKOFF: retrying later. BLOCKED: held by scheduler evidence. PAUSED: daemon paused.\n!: current review item. UNKNOWN: inspection or scheduler evidence missing.\nPAST: previous push succeeded, current alignment unconfirmed. Push: last observed result and how long ago it happened, not a verdict on the current tip.\nModified counts use bounded raw comparisons without filters; use --table for the detailed one-shot diagnosis.\nEvents are session observations, not a persistent audit log.\nUse repos --table or --json without a terminal.";
+
+#[cfg(test)]
+mod safety_tests {
+    use super::safe_text;
+
+    #[test]
+    fn terminal_observations_strip_controls_bidi_and_are_bounded() {
+        let value = format!("ok\u{1b}[31m\u{202e}danger{}", "x".repeat(600));
+        let safe = safe_text(&value);
+        assert_eq!(safe, format!("ok[31mdanger{}", "x".repeat(488)));
+        assert!(safe.chars().all(|c| !c.is_control()));
+        assert!(safe.chars().count() <= 500);
+    }
+}

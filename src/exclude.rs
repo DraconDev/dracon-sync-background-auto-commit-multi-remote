@@ -1807,10 +1807,7 @@ pub(crate) fn should_stage_entry(
         Ok(meta) if meta.is_dir() => {
             // Skip gitlink entries with unchanged pointers (dirty submodule
             // working trees that don't represent a pointer change)
-            if is_gitlink_unchanged(repo, &entry.path) {
-                return false;
-            }
-            true
+            !is_gitlink_unchanged(repo, &entry.path)
         }
         Ok(_) => true,
         Err(_) => {
