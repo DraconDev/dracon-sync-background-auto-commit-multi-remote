@@ -6219,6 +6219,8 @@ fn build_repos_compact_table(
     use comfy_table::{presets::UTF8_FULL_CONDENSED, Cell, ColumnConstraint, Table, Width};
 
     let mut table = Table::new();
+    #[cfg(test)]
+    table.force_no_tty();
     table.load_preset(UTF8_FULL_CONDENSED);
     let changes = terminal_cols >= 96;
     let divergence = terminal_cols >= 72;
@@ -6310,6 +6312,8 @@ fn build_repos_full_table(
     let _ = (_filter, _concern_count_all, _warn_count_all, _ok_count_all);
 
     let mut table = Table::new();
+    #[cfg(test)]
+    table.force_no_tty();
     table.load_preset(UTF8_FULL_CONDENSED);
     table.set_content_arrangement(ContentArrangement::Dynamic);
     // See compact_table for why this matters: force the table to fit the terminal width.
@@ -7204,6 +7208,8 @@ fn build_repos_summary(
         .max(20);
 
     let mut table = Table::new();
+    #[cfg(test)]
+    table.force_no_tty();
     table.load_preset(UTF8_FULL_CONDENSED);
     table.set_content_arrangement(ContentArrangement::Dynamic);
     if let Some(w) = terminal_width() {
